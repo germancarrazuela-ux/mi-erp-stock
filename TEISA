@@ -1,0 +1,1641 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StockPulse ERP - Gestión de Inventario y Pistola Lectora</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- HTML5 QRCode & Barcode Scanner Library -->
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Estilos personalizados para feedback visual y scrollbar */
+        body { font-family: 'Inter', sans-serif; }
+        .scan-pulse {
+            animation: scanPulse 0.4s ease-out;
+        }
+        @keyframes scanPulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.015); }
+            100% { transform: scale(1); }
+        }
+        .fade-in {
+            animation: fadeIn 0.25s ease-out;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        /* Estilos del visor de cámara html5-qrcode */
+        #camera-reader {
+            border: none !important;
+            width: 100%;
+        }
+        #camera-reader video {
+            border-radius: 1rem;
+            object-fit: cover;
+        }
+        .camera-flash-success {
+            box-shadow: 0 0 0 6px rgba(16, 185, 129, 0.85) !important;
+            border-color: #10b981 !important;
+        }
+        .camera-flash-error {
+            box-shadow: 0 0 0 6px rgba(244, 63, 94, 0.85) !important;
+            border-color: #f43f5e !important;
+        }
+        /* Scrollbar sutil */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #f1f5f9; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col">
+
+    <!-- ==================== PANTALLA DE LOGIN (3 USUARIOS) ==================== -->
+    <div id="login-screen" class="fixed inset-0 z-50 bg-slate-900/95 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white w-full max-w-4xl rounded-3xl shadow-2xl overflow-hidden grid md:grid-cols-5 fade-in">
+            <!-- Panel Izquierdo Branding -->
+            <div class="md:col-span-2 bg-gradient-to-br from-indigo-600 to-indigo-800 text-white p-8 flex flex-col justify-between">
+                <div>
+                    <div class="inline-flex items-center gap-2.5 bg-white/15 px-3.5 py-2 rounded-xl mb-6">
+                        <i data-lucide="scan-barcode" class="w-6 h-6 text-emerald-300"></i>
+                        <span class="font-bold tracking-tight text-lg">StockPulse ERP</span>
+                    </div>
+                    <h1 class="text-2xl font-extrabold leading-tight mb-3">Control de Inventario con Pistola Lectora</h1>
+                    <p class="text-indigo-100 text-sm leading-relaxed">
+                        Sistema ERP gratuito diseñado para bodegas. Escaneo ultra rápido USB/Bluetooth, trazabilidad por usuario y alertas de stock en tiempo real.
+                    </p>
+                </div>
+                <div class="mt-8 pt-6 border-t border-white/15 space-y-2 text-xs text-indigo-200">
+                    <div class="flex items-center gap-2">
+                        <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-300"></i>
+                        <span>Compatible con pistolas USB e inalámbricas</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-300"></i>
+                        <span>Auditoría exacta de los 3 usuarios</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-300"></i>
+                        <span>Exportación directa a Excel (CSV)</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Panel Derecho Selector de Usuarios -->
+            <div class="md:col-span-3 p-8 flex flex-col justify-center">
+                <h2 class="text-xl font-bold text-slate-900 mb-1">Selecciona tu Usuario</h2>
+                <p class="text-sm text-slate-500 mb-6">Elige un perfil para iniciar sesión en bodega. (PIN opcional por defecto desactivado o configurable).</p>
+
+                <div id="login-users-grid" class="space-y-3">
+                    <!-- Renderizado dinámico de los 3 usuarios -->
+                </div>
+
+                <!-- Campo PIN opcional si el usuario tiene PIN activo -->
+                <div id="login-pin-container" class="hidden mt-5 p-4 bg-slate-50 border border-slate-200 rounded-2xl fade-in">
+                    <div class="flex items-center justify-between mb-2">
+                        <label class="text-sm font-semibold text-slate-700" id="pin-prompt-label">Ingresa el PIN</label>
+                        <button type="button" onclick="cancelPinLogin()" class="text-xs text-slate-400 hover:text-slate-600">Cancelar</button>
+                    </div>
+                    <div class="flex gap-2">
+                        <input type="password" id="login-pin-input" maxlength="6" placeholder="••••"
+                            class="flex-1 px-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none text-center text-lg tracking-widest font-mono"
+                            onkeydown="if(event.key==='Enter') confirmPinLogin()">
+                        <button type="button" onclick="confirmPinLogin()"
+                            class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl transition">
+                            Entrar
+                        </button>
+                    </div>
+                    <p id="login-pin-error" class="text-xs text-rose-600 mt-1.5 hidden font-medium">PIN incorrecto. Intenta nuevamente.</p>
+                </div>
+
+                <div class="mt-6 flex items-center justify-between text-xs text-slate-400">
+                    <span id="db-status-indicator" class="inline-flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                        Datos listos para operar
+                    </span>
+                    <span>Versión 2.0 ERP</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== APLICACIÓN PRINCIPAL ==================== -->
+    <div id="main-app" class="hidden flex-1 flex flex-col min-h-screen">
+        <!-- Barra Superior (Header) -->
+        <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div class="flex items-center justify-between h-16 gap-4">
+                    <!-- Logo y Título -->
+                    <div class="flex items-center gap-3">
+                        <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm">
+                            <i data-lucide="scan-barcode" class="w-5 h-5"></i>
+                        </div>
+                        <div class="hidden sm:block">
+                            <div class="font-bold text-slate-900 leading-none">StockPulse ERP</div>
+                            <div class="text-[11px] text-slate-500 mt-0.5">Inventario &amp; Pistola Lectora</div>
+                        </div>
+                    </div>
+
+                    <!-- Navegación Principal -->
+                    <nav class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl overflow-x-auto">
+                        <button onclick="switchTab('scanner')" data-tab="scanner" class="nav-btn flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-semibold transition whitespace-nowrap">
+                            <i data-lucide="scan-line" class="w-4 h-4"></i>
+                            <span>Escáner</span>
+                        </button>
+                        <button onclick="switchTab('dashboard')" data-tab="dashboard" class="nav-btn flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-semibold transition whitespace-nowrap">
+                            <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
+                            <span class="hidden md:inline">Panel</span>
+                        </button>
+                        <button onclick="switchTab('catalog')" data-tab="catalog" class="nav-btn flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-semibold transition whitespace-nowrap">
+                            <i data-lucide="package" class="w-4 h-4"></i>
+                            <span class="hidden md:inline">Stock</span>
+                        </button>
+                        <button onclick="switchTab('history')" data-tab="history" class="nav-btn flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-semibold transition whitespace-nowrap">
+                            <i data-lucide="history" class="w-4 h-4"></i>
+                            <span class="hidden md:inline">Historial</span>
+                        </button>
+                        <button onclick="switchTab('users')" data-tab="users" id="nav-users-btn" class="nav-btn flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-semibold transition whitespace-nowrap">
+                            <i data-lucide="users" class="w-4 h-4"></i>
+                            <span class="hidden lg:inline">Usuarios</span>
+                        </button>
+                    </nav>
+
+                    <!-- Usuario Activo y Cambio Rápido -->
+                    <div class="flex items-center gap-2">
+                        <button onclick="toggleSound()" id="sound-toggle-btn" title="Activar/Desactivar sonido del escáner"
+                            class="p-2 rounded-xl text-slate-500 hover:bg-slate-100 transition">
+                            <i data-lucide="volume-2" class="w-4 h-4"></i>
+                        </button>
+                        <div class="relative">
+                            <button onclick="openLoginModalForSwitch()"
+                                class="flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-xl border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40 transition">
+                                <div id="header-user-avatar" class="w-7 h-7 rounded-lg bg-indigo-600 text-white font-bold text-xs flex items-center justify-center">
+                                    A
+                                </div>
+                                <div class="text-left hidden sm:block">
+                                    <div id="header-user-name" class="text-xs font-bold text-slate-800 leading-tight">Admin</div>
+                                    <div id="header-user-role" class="text-[10px] text-slate-500 leading-tight">Administrador</div>
+                                </div>
+                                <i data-lucide="repeat" class="w-3.5 h-3.5 text-slate-400 ml-1"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Contenido Principal -->
+        <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+            <!-- ==================== PESTAÑA 1: ESCÁNER / MOVIMIENTOS ==================== -->
+            <section id="tab-scanner" class="tab-content space-y-6 fade-in">
+                <!-- Selector de Modo Grande (INGRESO / SALIDA) -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <button id="btn-mode-in" onclick="setScanMode('IN')"
+                        class="relative p-5 rounded-2xl border-2 text-left transition-all flex items-center justify-between shadow-sm">
+                        <div class="flex items-center gap-4">
+                            <div class="w-12 h-12 rounded-xl flex items-center justify-center bg-emerald-100 text-emerald-700">
+                                <i data-lucide="arrow-down-left" class="w-7 h-7"></i>
+                            </div>
+                            <div>
+                                <div class="text-lg font-extrabold tracking-tight">INGRESO (+)</div>
+                                <div class="text-xs opacity-80">Sumar unidades al stock • Atajo: <kbd class="px-1.5 py-0.5 rounded bg-black/10 font-mono">F2</kbd></div>
+                            </div>
+                        </div>
+                        <span id="badge-mode-in" class="text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-600 text-white">ACTIVO</span>
+                    </button>
+
+                    <button id="btn-mode-out" onclick="setScanMode('OUT')"
+                        class="relative p-5 rounded-2xl border-2 text-left transition-all flex items-center justify-between shadow-sm">
+                        <div class="flex items-center gap-4">
+                            <div class="w-12 h-12 rounded-xl flex items-center justify-center bg-rose-100 text-rose-700">
+                                <i data-lucide="arrow-up-right" class="w-7 h-7"></i>
+                            </div>
+                            <div>
+                                <div class="text-lg font-extrabold tracking-tight">SALIDA (-)</div>
+                                <div class="text-xs opacity-80">Descontar unidades del stock • Atajo: <kbd class="px-1.5 py-0.5 rounded bg-black/10 font-mono">F4</kbd></div>
+                            </div>
+                        </div>
+                        <span id="badge-mode-out" class="hidden text-xs font-bold px-2.5 py-1 rounded-full bg-rose-600 text-white">ACTIVO</span>
+                    </button>
+                </div>
+
+                <!-- Caja Principal de Escaneo con Auto-Focus -->
+                <div id="scanner-card" class="bg-white rounded-3xl border-2 border-indigo-200 shadow-sm p-6 sm:p-8 transition-all">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                        <div class="flex items-center gap-2">
+                            <span class="relative flex h-3 w-3">
+                                <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                                <span class="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
+                            </span>
+                            <h2 class="text-base font-bold text-slate-800">Lector Activo (Auto-Focus)</h2>
+                        </div>
+                        <div class="flex items-center gap-2 text-xs text-slate-500">
+                            <span>Cantidad por escaneo:</span>
+                            <div class="inline-flex items-center border border-slate-200 rounded-xl overflow-hidden bg-slate-50">
+                                <button onclick="changeMultiplier(-1)" class="px-2.5 py-1 hover:bg-slate-200 font-bold text-slate-700">-</button>
+                                <input id="scan-multiplier" type="number" min="1" value="1"
+                                    class="w-12 text-center bg-white py-1 font-bold text-slate-900 outline-none border-x border-slate-200">
+                                <button onclick="changeMultiplier(1)" class="px-2.5 py-1 hover:bg-slate-200 font-bold text-slate-700">+</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <form id="scanner-form" onsubmit="handleBarcodeSubmit(event)" class="flex flex-col sm:flex-row gap-3">
+                        <div class="relative flex-1">
+                            <i data-lucide="scan-barcode" class="w-6 h-6 text-indigo-500 absolute left-4 top-1/2 -translate-y-1/2"></i>
+                            <input type="text" id="barcode-input" autocomplete="off" autofocus
+                                placeholder="Dispara la pistola o escribe el código + Enter..."
+                                class="w-full pl-14 pr-4 py-4 text-lg sm:text-xl font-mono font-bold tracking-wider rounded-2xl border-2 border-slate-300 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 outline-none transition">
+                        </div>
+                        <button type="submit" id="scanner-submit-btn"
+                            class="px-8 py-4 rounded-2xl font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition flex items-center justify-center gap-2 whitespace-nowrap">
+                            <i data-lucide="corner-down-left" class="w-5 h-5"></i>
+                            <span>Procesar</span>
+                        </button>
+                    </form>
+
+                    <!-- Botones de Escáner con Cámara del Celular / Webcam -->
+                    <div class="mt-4 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                        <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                            <button type="button" id="btn-start-camera" onclick="startCameraScanner()"
+                                class="flex-1 sm:flex-none px-5 py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white font-bold text-sm shadow-sm transition flex items-center justify-center gap-2">
+                                <i data-lucide="camera" class="w-5 h-5"></i>
+                                <span>Escanear con Cámara</span>
+                            </button>
+                            <button type="button" id="btn-stop-camera" onclick="stopCameraScanner()"
+                                class="hidden flex-1 sm:flex-none px-5 py-3.5 rounded-2xl bg-slate-800 hover:bg-slate-900 active:scale-[0.98] text-white font-bold text-sm shadow-sm transition flex items-center justify-center gap-2">
+                                <i data-lucide="camera-off" class="w-5 h-5"></i>
+                                <span>Detener Cámara</span>
+                            </button>
+                            <button type="button" id="btn-switch-camera" onclick="switchCameraFacing()"
+                                class="hidden px-4 py-3.5 rounded-2xl border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold text-sm transition flex items-center justify-center gap-2"
+                                title="Cambiar entre cámara trasera y frontal">
+                                <i data-lucide="switch-camera" class="w-5 h-5"></i>
+                                <span class="hidden sm:inline">Cambiar Lente</span>
+                            </button>
+                        </div>
+                        <span class="text-xs text-slate-400">
+                            Compatible con EAN-13, EAN-8, UPC, Code-128, Code-39 y QR
+                        </span>
+                    </div>
+
+                    <!-- Visor Responsivo de la Cámara -->
+                    <div id="camera-container" class="hidden mt-5 rounded-3xl border-2 border-indigo-300 bg-slate-950 p-3 sm:p-4 relative overflow-hidden transition-all fade-in">
+                        <div class="flex items-center justify-between text-xs text-white/80 mb-2 px-1">
+                            <span id="camera-status-label" class="inline-flex items-center gap-1.5 font-semibold">
+                                <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                                Cámara activa — Enfoca el código en el recuadro
+                            </span>
+                            <span id="camera-cooldown-badge" class="hidden px-2.5 py-0.5 rounded-full bg-amber-500 text-slate-950 font-bold">
+                                Pausa anti-rebote...
+                            </span>
+                        </div>
+                        <div class="relative rounded-2xl overflow-hidden max-w-md mx-auto">
+                            <div id="camera-reader" class="w-full min-h-[240px] bg-black rounded-2xl"></div>
+                            <!-- Guía visual de enfoque -->
+                            <div class="pointer-events-none absolute inset-0 flex items-center justify-center">
+                                <div class="w-64 h-32 sm:w-72 sm:h-36 border-2 border-emerald-400/90 rounded-xl shadow-[0_0_0_9999px_rgba(0,0,0,0.35)] relative">
+                                    <div class="absolute inset-x-2 top-1/2 -translate-y-1/2 h-0.5 bg-rose-500/80 animate-pulse"></div>
+                                </div>
+                            </div>
+                        </div>
+                        <p id="camera-error-box" class="hidden mt-3 p-3 rounded-xl bg-rose-500/20 border border-rose-400/40 text-rose-100 text-xs leading-relaxed"></p>
+                    </div>
+
+                    <!-- Feedback Instantáneo del Último Escaneo -->
+                    <div id="scan-feedback" class="mt-5 p-4 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-600 flex items-center justify-between gap-4">
+                        <div class="flex items-center gap-3">
+                            <i data-lucide="info" class="w-5 h-5 text-indigo-500 shrink-0"></i>
+                            <span>Listo para escanear. Apunta tu pistola a un código de barras.</span>
+                        </div>
+                        <button onclick="simulateDemoScan()" class="text-xs font-semibold text-indigo-600 hover:underline whitespace-nowrap">
+                            Probar escaneo demo
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Últimos Escaneos de la Sesión -->
+                <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+                    <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+                        <h3 class="font-bold text-slate-800 flex items-center gap-2">
+                            <i data-lucide="clock" class="w-4 h-4 text-indigo-600"></i>
+                            Últimos Movimientos Registrados
+                        </h3>
+                        <button onclick="switchTab('history')" class="text-xs font-semibold text-indigo-600 hover:text-indigo-800">
+                            Ver historial completo →
+                        </button>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm text-left">
+                            <thead class="bg-slate-50 text-slate-500 text-xs uppercase font-semibold">
+                                <tr>
+                                    <th class="px-6 py-3">Hora</th>
+                                    <th class="px-6 py-3">Tipo</th>
+                                    <th class="px-6 py-3">Código</th>
+                                    <th class="px-6 py-3">Producto</th>
+                                    <th class="px-6 py-3 text-right">Cant.</th>
+                                    <th class="px-6 py-3 text-right">Stock Final</th>
+                                    <th class="px-6 py-3">Usuario</th>
+                                </tr>
+                            </thead>
+                            <tbody id="scanner-recent-tbody" class="divide-y divide-slate-100">
+                                <!-- Dinámico -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==================== PESTAÑA 2: DASHBOARD ==================== -->
+            <section id="tab-dashboard" class="tab-content hidden space-y-6 fade-in">
+                <!-- KPI Cards -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                        <div class="flex items-center justify-between mb-3">
+                            <span class="text-xs font-semibold text-slate-500 uppercase">Productos (SKUs)</span>
+                            <div class="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                                <i data-lucide="boxes" class="w-4 h-4"></i>
+                            </div>
+                        </div>
+                        <div id="kpi-skus" class="text-3xl font-extrabold text-slate-900">0</div>
+                        <div class="text-xs text-slate-400 mt-1">Referencias activas</div>
+                    </div>
+
+                    <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                        <div class="flex items-center justify-between mb-3">
+                            <span class="text-xs font-semibold text-slate-500 uppercase">Unidades en Stock</span>
+                            <div class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                                <i data-lucide="layers" class="w-4 h-4"></i>
+                            </div>
+                        </div>
+                        <div id="kpi-units" class="text-3xl font-extrabold text-slate-900">0</div>
+                        <div class="text-xs text-slate-400 mt-1">Total físico disponible</div>
+                    </div>
+
+                    <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                        <div class="flex items-center justify-between mb-3">
+                            <span class="text-xs font-semibold text-slate-500 uppercase">Movimientos Hoy</span>
+                            <div class="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+                                <i data-lucide="activity" class="w-4 h-4"></i>
+                            </div>
+                        </div>
+                        <div id="kpi-today-moves" class="text-3xl font-extrabold text-slate-900">0</div>
+                        <div class="text-xs text-slate-400 mt-1">Ingresos y salidas del día</div>
+                    </div>
+
+                    <div class="bg-white p-5 rounded-2xl border border-amber-200 shadow-sm bg-amber-50/30">
+                        <div class="flex items-center justify-between mb-3">
+                            <span class="text-xs font-semibold text-amber-700 uppercase">Alertas Stock Bajo</span>
+                            <div class="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center">
+                                <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+                            </div>
+                        </div>
+                        <div id="kpi-low-stock" class="text-3xl font-extrabold text-amber-700">0</div>
+                        <div class="text-xs text-amber-600 mt-1">Stock actual ≤ mínimo</div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <!-- Productos Críticos -->
+                    <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+                        <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+                            <h3 class="font-bold text-slate-800 flex items-center gap-2">
+                                <i data-lucide="alert-circle" class="w-4 h-4 text-amber-600"></i>
+                                Productos Críticos (Reponer)
+                            </h3>
+                            <button onclick="switchTab('catalog')" class="text-xs font-semibold text-indigo-600 hover:underline">Ver catálogo</button>
+                        </div>
+                        <div id="dashboard-critical-list" class="divide-y divide-slate-100 max-h-80 overflow-y-auto">
+                            <!-- Dinámico -->
+                        </div>
+                    </div>
+
+                    <!-- Actividad Reciente -->
+                    <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+                        <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+                            <h3 class="font-bold text-slate-800 flex items-center gap-2">
+                                <i data-lucide="list-checks" class="w-4 h-4 text-indigo-600"></i>
+                                Últimos Movimientos Auditados
+                            </h3>
+                            <button onclick="switchTab('history')" class="text-xs font-semibold text-indigo-600 hover:underline">Ver todo</button>
+                        </div>
+                        <div id="dashboard-recent-list" class="divide-y divide-slate-100 max-h-80 overflow-y-auto">
+                            <!-- Dinámico -->
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==================== PESTAÑA 3: CATÁLOGO DE PRODUCTOS ==================== -->
+            <section id="tab-catalog" class="tab-content hidden space-y-5 fade-in">
+                <div class="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div class="flex flex-col sm:flex-row gap-3 flex-1">
+                        <div class="relative flex-1 max-w-md">
+                            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                            <input type="text" id="catalog-search" oninput="renderCatalog()"
+                                placeholder="Buscar por código, nombre o categoría..."
+                                class="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-indigo-500 outline-none">
+                        </div>
+                        <select id="catalog-category-filter" onchange="renderCatalog()"
+                            class="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
+                            <option value="ALL">Todas las categorías</option>
+                        </select>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button onclick="exportCatalogCSV()"
+                            class="px-4 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 text-sm font-semibold flex items-center gap-2 transition">
+                            <i data-lucide="download" class="w-4 h-4"></i>
+                            <span>Exportar CSV</span>
+                        </button>
+                        <button id="btn-add-product" onclick="openProductModal()"
+                            class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold flex items-center gap-2 shadow-sm transition">
+                            <i data-lucide="plus" class="w-4 h-4"></i>
+                            <span>Nuevo Producto</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm text-left">
+                            <thead class="bg-slate-50 text-slate-500 text-xs uppercase font-semibold">
+                                <tr>
+                                    <th class="px-6 py-3.5">Código de Barras</th>
+                                    <th class="px-6 py-3.5">Producto</th>
+                                    <th class="px-6 py-3.5">Categoría</th>
+                                    <th class="px-6 py-3.5 text-right">Stock Actual</th>
+                                    <th class="px-6 py-3.5 text-right">Mínimo</th>
+                                    <th class="px-6 py-3.5 text-center">Estado</th>
+                                    <th class="px-6 py-3.5 text-right">Acciones</th>
+                                </tr>
+                            </thead>
+                            <tbody id="catalog-tbody" class="divide-y divide-slate-100">
+                                <!-- Dinámico -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==================== PESTAÑA 4: HISTORIAL / AUDITORÍA ==================== -->
+            <section id="tab-history" class="tab-content hidden space-y-5 fade-in">
+                <div class="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                    <div class="flex flex-wrap items-center gap-3 flex-1">
+                        <div class="relative flex-1 min-w-[200px] max-w-sm">
+                            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                            <input type="text" id="history-search" oninput="renderHistory()"
+                                placeholder="Buscar producto o código..."
+                                class="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-indigo-500 outline-none">
+                        </div>
+                        <select id="history-type-filter" onchange="renderHistory()"
+                            class="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none">
+                            <option value="ALL">Todos los tipos</option>
+                            <option value="IN">Solo Ingresos (+)</option>
+                            <option value="OUT">Solo Salidas (-)</option>
+                        </select>
+                        <select id="history-user-filter" onchange="renderHistory()"
+                            class="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none">
+                            <option value="ALL">Todos los usuarios</option>
+                        </select>
+                    </div>
+                    <button onclick="exportHistoryCSV()"
+                        class="px-4 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 text-sm font-semibold flex items-center gap-2 transition self-start lg:self-auto">
+                        <i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-600"></i>
+                        <span>Exportar Historial CSV</span>
+                    </button>
+                </div>
+
+                <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm text-left">
+                            <thead class="bg-slate-50 text-slate-500 text-xs uppercase font-semibold">
+                                <tr>
+                                    <th class="px-6 py-3.5">Fecha y Hora</th>
+                                    <th class="px-6 py-3.5">Tipo</th>
+                                    <th class="px-6 py-3.5">Código</th>
+                                    <th class="px-6 py-3.5">Producto</th>
+                                    <th class="px-6 py-3.5 text-right">Cantidad</th>
+                                    <th class="px-6 py-3.5 text-right">Stock Resultante</th>
+                                    <th class="px-6 py-3.5">Usuario Responsable</th>
+                                </tr>
+                            </thead>
+                            <tbody id="history-tbody" class="divide-y divide-slate-100">
+                                <!-- Dinámico -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==================== PESTAÑA 5: GESTIÓN DE LOS 3 USUARIOS ==================== -->
+            <section id="tab-users" class="tab-content hidden space-y-6 fade-in">
+                <div class="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm">
+                    <h2 class="text-lg font-bold text-slate-900 mb-1">Configuración de los 3 Usuarios</h2>
+                    <p class="text-sm text-slate-500 mb-6">Personaliza el nombre visible y asigna un PIN de seguridad opcional para cada perfil de bodega.</p>
+                    <div id="users-config-grid" class="grid grid-cols-1 md:grid-cols-3 gap-5">
+                        <!-- Dinámico -->
+                    </div>
+                </div>
+            </section>
+
+        </main>
+    </div>
+
+    <!-- ==================== MODAL: CREAR / EDITAR PRODUCTO ==================== -->
+    <div id="product-modal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden fade-in">
+            <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+                <h3 id="product-modal-title" class="font-bold text-lg text-slate-900">Registrar Nuevo Producto</h3>
+                <button onclick="closeProductModal()" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <form id="product-form" onsubmit="saveProductForm(event)" class="p-6 space-y-4">
+                <input type="hidden" id="prod-edit-id">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 uppercase mb-1">Código de Barras *</label>
+                    <input type="text" id="prod-barcode" required
+                        class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-mono text-sm focus:ring-2 focus:ring-indigo-500 outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 uppercase mb-1">Nombre del Producto *</label>
+                    <input type="text" id="prod-name" required placeholder="Ej: Taladro Percutor 650W"
+                        class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-indigo-500 outline-none">
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 uppercase mb-1">Categoría</label>
+                        <input type="text" id="prod-category" placeholder="Ej: Herramientas"
+                            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-indigo-500 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 uppercase mb-1">Precio Unit. ($)</label>
+                        <input type="number" id="prod-price" min="0" step="any" value="0"
+                            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-indigo-500 outline-none">
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 uppercase mb-1">Stock Inicial / Actual</label>
+                        <input type="number" id="prod-stock" min="0" value="1" required
+                            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-indigo-500 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 uppercase mb-1">Stock Mínimo (Alerta)</label>
+                        <input type="number" id="prod-min-stock" min="0" value="5" required
+                            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-indigo-500 outline-none">
+                    </div>
+                </div>
+                <div class="pt-3 flex justify-end gap-2">
+                    <button type="button" onclick="closeProductModal()"
+                        class="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-50">
+                        Cancelar
+                    </button>
+                    <button type="submit"
+                        class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm shadow-sm">
+                        Guardar Producto
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================== MODAL: CONFIRMACIÓN PERSONALIZADA ==================== -->
+    <div id="confirm-modal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white w-full max-w-sm rounded-2xl shadow-2xl p-6 text-center fade-in">
+            <div class="w-12 h-12 rounded-full bg-rose-100 text-rose-600 mx-auto flex items-center justify-center mb-4">
+                <i data-lucide="trash-2" class="w-6 h-6"></i>
+            </div>
+            <h3 id="confirm-modal-title" class="font-bold text-slate-900 text-lg mb-1">¿Estás seguro?</h3>
+            <p id="confirm-modal-desc" class="text-sm text-slate-500 mb-6">Esta acción no se puede deshacer.</p>
+            <div class="flex justify-center gap-3">
+                <button onclick="closeConfirmModal()" class="flex-1 px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-50">
+                    Cancelar
+                </button>
+                <button id="confirm-modal-ok-btn" class="flex-1 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-sm">
+                    Eliminar
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Contenedor de Notificaciones (Toast) -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 space-y-2 max-w-sm w-full pointer-events-none"></div>
+
+    <!-- ==================== LÓGICA DE LA APLICACIÓN ==================== -->
+    <script>
+        // ---------- ESTADO INICIAL Y DATOS DE DEMOSTRACIÓN ----------
+        const STORAGE_KEY = 'stockpulse_erp_data_v1';
+
+        const DEFAULT_USERS = [
+            {
+                id: 'u1',
+                name: 'Usuario 1 (Admin)',
+                roleLabel: 'Administrador Principal',
+                role: 'ADMIN',
+                color: 'indigo',
+                pin: '',
+                permissions: 'Acceso total: stock, ingresos, salidas, edición, usuarios y exportación.'
+            },
+            {
+                id: 'u2',
+                name: 'Usuario 2 (Bodega 1)',
+                roleLabel: 'Operador de Ingresos y Salidas',
+                role: 'OPERATOR_BOTH',
+                color: 'emerald',
+                pin: '',
+                permissions: 'Escaneo de entradas/salidas y consulta de stock.'
+            },
+            {
+                id: 'u3',
+                name: 'Usuario 3 (Bodega 2)',
+                roleLabel: 'Operador de Salidas y Consulta',
+                role: 'OPERATOR_OUT',
+                color: 'rose',
+                pin: '',
+                permissions: 'Escaneo de salidas, consulta de stock y registro básico.'
+            }
+        ];
+
+        const DEFAULT_PRODUCTS = [
+            { id: 'p1', barcode: '7801234560011', name: 'Taladro Percutor 650W', category: 'Herramientas', stock: 14, minStock: 5, price: 45990 },
+            { id: 'p2', barcode: '7801234560028', name: 'Guantes de Seguridad Nitrilo (Par)', category: 'EPP', stock: 4, minStock: 10, price: 2490 },
+            { id: 'p3', barcode: '7801234560035', name: 'Cinta Embalaje Transparente 48mm', category: 'Embalaje', stock: 38, minStock: 12, price: 1590 },
+            { id: 'p4', barcode: '7801234560042', name: 'Casco Industrial Blanco Certificado', category: 'EPP', stock: 2, minStock: 5, price: 7990 },
+            { id: 'p5', barcode: '7801234560059', name: 'Caja Cartón Corrugado 40x30x30', category: 'Embalaje', stock: 0, minStock: 15, price: 1200 },
+            { id: 'p6', barcode: '7801234560066', name: 'Flexómetro Huincha 5m Magnético', category: 'Herramientas', stock: 19, minStock: 6, price: 4990 }
+        ];
+
+        let state = {
+            users: [],
+            products: [],
+            movements: [],
+            currentUserId: null,
+            scanMode: 'IN', // 'IN' o 'OUT'
+            soundEnabled: true,
+            activeTab: 'scanner'
+        };
+
+        let pendingPinUserId = null;
+        let audioCtx = null;
+        let confirmCallback = null;
+
+        // Estado del escáner de cámara (html5-qrcode)
+        let html5QrCode = null;
+        let isCameraRunning = false;
+        let currentFacingMode = 'environment'; // 'environment' = trasera, 'user' = frontal
+        let isScanCooldown = false;
+        let cooldownTimer = null;
+
+        // ---------- INICIALIZACIÓN ----------
+        window.onload = function () {
+            loadState();
+            renderLoginUsers();
+            lucide.createIcons();
+        };
+
+        function loadState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    state.users = Array.isArray(parsed.users) && parsed.users.length === 3 ? parsed.users : [...DEFAULT_USERS];
+                    state.products = Array.isArray(parsed.products) ? parsed.products : [...DEFAULT_PRODUCTS];
+                    state.movements = Array.isArray(parsed.movements) ? parsed.movements : [];
+                    return;
+                }
+            } catch (e) {
+                console.warn('No se pudo leer almacenamiento local:', e);
+            }
+            // Datos iniciales de demostración
+            state.users = JSON.parse(JSON.stringify(DEFAULT_USERS));
+            state.products = JSON.parse(JSON.stringify(DEFAULT_PRODUCTS));
+            const now = new Date();
+            state.movements = [
+                {
+                    id: 'm1',
+                    timestamp: new Date(now.getTime() - 3600000 * 2).toISOString(),
+                    type: 'IN',
+                    barcode: '7801234560011',
+                    productName: 'Taladro Percutor 650W',
+                    qty: 5,
+                    resultingStock: 14,
+                    userId: 'u2',
+                    userName: 'Usuario 2 (Bodega 1)'
+                },
+                {
+                    id: 'm2',
+                    timestamp: new Date(now.getTime() - 3600000).toISOString(),
+                    type: 'OUT',
+                    barcode: '7801234560028',
+                    productName: 'Guantes de Seguridad Nitrilo (Par)',
+                    qty: 2,
+                    resultingStock: 4,
+                    userId: 'u3',
+                    userName: 'Usuario 3 (Bodega 2)'
+                }
+            ];
+            saveState();
+        }
+
+        function saveState() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify({
+                    users: state.users,
+                    products: state.products,
+                    movements: state.movements
+                }));
+            } catch (e) {
+                console.warn('Error guardando datos:', e);
+            }
+        }
+
+        // ---------- SISTEMA DE AUDIO (WEB AUDIO API) ----------
+        function playBeep(type) {
+            if (!state.soundEnabled) return;
+            try {
+                if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+
+                if (type === 'success-in') {
+                    osc.frequency.setValueAtTime(880, audioCtx.currentTime);
+                    osc.frequency.setValueAtTime(1174, audioCtx.currentTime + 0.08);
+                    gain.gain.setValueAtTime(0.18, audioCtx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.22);
+                    osc.start();
+                    osc.stop(audioCtx.currentTime + 0.22);
+                } else if (type === 'success-out') {
+                    osc.frequency.setValueAtTime(660, audioCtx.currentTime);
+                    gain.gain.setValueAtTime(0.16, audioCtx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.16);
+                    osc.start();
+                    osc.stop(audioCtx.currentTime + 0.16);
+                } else {
+                    // Error / Alerta stock
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(220, audioCtx.currentTime);
+                    gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.35);
+                    osc.start();
+                    osc.stop(audioCtx.currentTime + 0.35);
+                }
+            } catch (e) {
+                // Ignorar si el navegador bloquea audio
+            }
+        }
+
+        function toggleSound() {
+            state.soundEnabled = !state.soundEnabled;
+            const btn = document.getElementById('sound-toggle-btn');
+            btn.innerHTML = `<i data-lucide="${state.soundEnabled ? 'volume-2' : 'volume-x'}" class="w-4 h-4"></i>`;
+            lucide.createIcons();
+            showToast(state.soundEnabled ? 'Sonido del escáner activado' : 'Sonido silenciado', 'info');
+        }
+
+        // ---------- LOGIN Y GESTIÓN DE LOS 3 USUARIOS ----------
+        function getCurrentUser() {
+            return state.users.find(u => u.id === state.currentUserId) || null;
+        }
+
+        function renderLoginUsers() {
+            const grid = document.getElementById('login-users-grid');
+            grid.innerHTML = state.users.map(u => {
+                const bgBadge = u.color === 'indigo' ? 'bg-indigo-100 text-indigo-700' :
+                                u.color === 'emerald' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700';
+                const initials = u.name.slice(0, 1).toUpperCase();
+                return `
+                    <button onclick="attemptUserLogin('${u.id}')"
+                        class="w-full p-4 rounded-2xl border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/40 transition flex items-center gap-4 text-left group">
+                        <div class="w-12 h-12 rounded-xl ${bgBadge} font-extrabold text-lg flex items-center justify-center shrink-0">
+                            ${initials}
+                        </div>
+                        <div class="flex-1 min-w-0">
+                            <div class="flex items-center gap-2">
+                                <span class="font-bold text-slate-900 truncate">${escapeHtml(u.name)}</span>
+                                ${u.pin ? '<i data-lucide="lock" class="w-3.5 h-3.5 text-slate-400"></i>' : ''}
+                            </div>
+                            <div class="text-xs font-semibold text-indigo-600">${escapeHtml(u.roleLabel)}</div>
+                            <div class="text-[11px] text-slate-500 truncate mt-0.5">${escapeHtml(u.permissions)}</div>
+                        </div>
+                        <i data-lucide="chevron-right" class="w-5 h-5 text-slate-300 group-hover:text-indigo-500 transition"></i>
+                    </button>
+                `;
+            }).join('');
+            lucide.createIcons();
+        }
+
+        function attemptUserLogin(userId) {
+            const user = state.users.find(u => u.id === userId);
+            if (!user) return;
+            if (user.pin && user.pin.trim() !== '') {
+                pendingPinUserId = userId;
+                document.getElementById('pin-prompt-label').textContent = `PIN para ${user.name}`;
+                document.getElementById('login-pin-input').value = '';
+                document.getElementById('login-pin-error').classList.add('hidden');
+                document.getElementById('login-pin-container').classList.remove('hidden');
+                setTimeout(() => document.getElementById('login-pin-input').focus(), 50);
+            } else {
+                completeLogin(user);
+            }
+        }
+
+        function confirmPinLogin() {
+            const user = state.users.find(u => u.id === pendingPinUserId);
+            const input = document.getElementById('login-pin-input').value.trim();
+            if (user && input === user.pin) {
+                completeLogin(user);
+            } else {
+                document.getElementById('login-pin-error').classList.remove('hidden');
+                playBeep('error');
+            }
+        }
+
+        function cancelPinLogin() {
+            pendingPinUserId = null;
+            document.getElementById('login-pin-container').classList.add('hidden');
+        }
+
+        function completeLogin(user) {
+            state.currentUserId = user.id;
+            document.getElementById('login-pin-container').classList.add('hidden');
+            document.getElementById('login-screen').classList.add('hidden');
+            document.getElementById('main-app').classList.remove('hidden');
+
+            // Actualizar header
+            document.getElementById('header-user-name').textContent = user.name;
+            document.getElementById('header-user-role').textContent = user.roleLabel;
+            const avatar = document.getElementById('header-user-avatar');
+            avatar.textContent = user.name.slice(0, 1).toUpperCase();
+            avatar.className = `w-7 h-7 rounded-lg text-white font-bold text-xs flex items-center justify-center ${
+                user.color === 'indigo' ? 'bg-indigo-600' : user.color === 'emerald' ? 'bg-emerald-600' : 'bg-rose-600'
+            }`;
+
+            // Aplicar permisos según rol
+            const isAdmin = user.role === 'ADMIN';
+            const isOutOnly = user.role === 'OPERATOR_OUT';
+            document.getElementById('nav-users-btn').classList.toggle('hidden', !isAdmin);
+            document.getElementById('btn-add-product').classList.toggle('hidden', !isAdmin);
+
+            if (isOutOnly) {
+                setScanMode('OUT');
+                document.getElementById('btn-mode-in').classList.add('opacity-50', 'cursor-not-allowed');
+            } else {
+                setScanMode('IN');
+                document.getElementById('btn-mode-in').classList.remove('opacity-50', 'cursor-not-allowed');
+            }
+
+            switchTab('scanner');
+            renderAll();
+            showToast(`Sesión iniciada como ${user.name}`, 'success');
+        }
+
+        function openLoginModalForSwitch() {
+            stopCameraScanner();
+            renderLoginUsers();
+            document.getElementById('login-screen').classList.remove('hidden');
+        }
+
+        // ---------- NAVEGACIÓN ----------
+        function switchTab(tabName) {
+            if (tabName !== 'scanner' && isCameraRunning) {
+                stopCameraScanner();
+            }
+            state.activeTab = tabName;
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+            const target = document.getElementById(`tab-${tabName}`);
+            if (target) target.classList.remove('hidden');
+
+            document.querySelectorAll('.nav-btn').forEach(btn => {
+                const isActive = btn.dataset.tab === tabName;
+                btn.className = `nav-btn flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-semibold transition whitespace-nowrap ${
+                    isActive ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                }`;
+            });
+
+            if (tabName === 'scanner') {
+                focusScannerInput();
+            } else if (tabName === 'dashboard') {
+                renderDashboard();
+            } else if (tabName === 'catalog') {
+                renderCatalog();
+            } else if (tabName === 'history') {
+                renderHistory();
+            } else if (tabName === 'users') {
+                renderUsersConfig();
+            }
+            lucide.createIcons();
+        }
+
+        function focusScannerInput() {
+            if (state.activeTab !== 'scanner') return;
+            if (isCameraRunning) return;
+            const modalOpen = !document.getElementById('product-modal').classList.contains('hidden') ||
+                              !document.getElementById('login-screen').classList.contains('hidden') ||
+                              !document.getElementById('confirm-modal').classList.contains('hidden');
+            if (modalOpen) return;
+            setTimeout(() => {
+                const input = document.getElementById('barcode-input');
+                if (input) input.focus();
+            }, 60);
+        }
+
+        // Atajos de teclado globales (F2 = Ingreso, F4 = Salida)
+        document.addEventListener('keydown', (e) => {
+            if (!state.currentUserId) return;
+            if (e.key === 'F2') {
+                e.preventDefault();
+                setScanMode('IN');
+            } else if (e.key === 'F4') {
+                e.preventDefault();
+                setScanMode('OUT');
+            }
+        });
+
+        // ---------- LÓGICA DE ESCÁNER / PISTOLA ----------
+        function setScanMode(mode) {
+            const user = getCurrentUser();
+            if (mode === 'IN' && user && user.role === 'OPERATOR_OUT') {
+                showToast('Tu usuario (Bodega 2) solo tiene permiso para Salidas y Consultas.', 'error');
+                playBeep('error');
+                return;
+            }
+            state.scanMode = mode;
+            const btnIn = document.getElementById('btn-mode-in');
+            const btnOut = document.getElementById('btn-mode-out');
+            const badgeIn = document.getElementById('badge-mode-in');
+            const badgeOut = document.getElementById('badge-mode-out');
+            const submitBtn = document.getElementById('scanner-submit-btn');
+
+            if (mode === 'IN') {
+                btnIn.className = 'relative p-5 rounded-2xl border-2 border-emerald-500 bg-emerald-50/70 text-emerald-950 text-left transition-all flex items-center justify-between shadow-sm';
+                btnOut.className = 'relative p-5 rounded-2xl border-2 border-slate-200 bg-white text-slate-600 text-left transition-all flex items-center justify-between hover:border-rose-200';
+                badgeIn.classList.remove('hidden');
+                badgeOut.classList.add('hidden');
+                submitBtn.className = 'px-8 py-4 rounded-2xl font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition flex items-center justify-center gap-2 whitespace-nowrap';
+            } else {
+                btnOut.className = 'relative p-5 rounded-2xl border-2 border-rose-500 bg-rose-50/70 text-rose-950 text-left transition-all flex items-center justify-between shadow-sm';
+                btnIn.className = `relative p-5 rounded-2xl border-2 border-slate-200 bg-white text-slate-600 text-left transition-all flex items-center justify-between hover:border-emerald-200 ${user && user.role === 'OPERATOR_OUT' ? 'opacity-50 cursor-not-allowed' : ''}`;
+                badgeOut.classList.remove('hidden');
+                badgeIn.classList.add('hidden');
+                submitBtn.className = 'px-8 py-4 rounded-2xl font-bold text-white bg-rose-600 hover:bg-rose-700 shadow-sm transition flex items-center justify-center gap-2 whitespace-nowrap';
+            }
+            focusScannerInput();
+        }
+
+        function changeMultiplier(delta) {
+            const el = document.getElementById('scan-multiplier');
+            const val = Math.max(1, (parseInt(el.value, 10) || 1) + delta);
+            el.value = val;
+            focusScannerInput();
+        }
+
+        function handleBarcodeSubmit(event) {
+            event.preventDefault();
+            const input = document.getElementById('barcode-input');
+            const barcode = input.value.trim();
+            input.value = '';
+            if (!barcode) return;
+
+            const qty = Math.max(1, parseInt(document.getElementById('scan-multiplier').value, 10) || 1);
+            processBarcode(barcode, state.scanMode, qty);
+            focusScannerInput();
+        }
+
+        // ---------- LÓGICA DE ESCÁNER CON CÁMARA (HTML5-QRCODE) ----------
+        async function startCameraScanner() {
+            const container = document.getElementById('camera-container');
+            const errBox = document.getElementById('camera-error-box');
+            const btnStart = document.getElementById('btn-start-camera');
+            const btnStop = document.getElementById('btn-stop-camera');
+            const btnSwitch = document.getElementById('btn-switch-camera');
+
+            container.classList.remove('hidden');
+            errBox.classList.add('hidden');
+
+            if (typeof Html5Qrcode === 'undefined') {
+                errBox.textContent = 'No se pudo cargar la librería de cámara (html5-qrcode). Verifica tu conexión a internet.';
+                errBox.classList.remove('hidden');
+                return;
+            }
+
+            try {
+                if (isCameraRunning && html5QrCode) {
+                    await html5QrCode.stop();
+                    isCameraRunning = false;
+                }
+                if (!html5QrCode) {
+                    html5QrCode = new Html5Qrcode('camera-reader');
+                }
+
+                const config = {
+                    fps: 10,
+                    qrbox: { width: 250, height: 140 },
+                    aspectRatio: 1.5,
+                    formatsToSupport: [
+                        Html5QrcodeSupportedFormats.EAN_13,
+                        Html5QrcodeSupportedFormats.EAN_8,
+                        Html5QrcodeSupportedFormats.UPC_A,
+                        Html5QrcodeSupportedFormats.UPC_E,
+                        Html5QrcodeSupportedFormats.CODE_128,
+                        Html5QrcodeSupportedFormats.CODE_39,
+                        Html5QrcodeSupportedFormats.QR_CODE
+                    ]
+                };
+
+                await html5QrCode.start(
+                    { facingMode: currentFacingMode },
+                    config,
+                    onCameraScanSuccess,
+                    () => { /* Ignorar errores continuos de lectura cuando no hay código frente al lente */ }
+                );
+
+                isCameraRunning = true;
+                btnStart.classList.add('hidden');
+                btnStop.classList.remove('hidden');
+                btnSwitch.classList.remove('hidden');
+                lucide.createIcons();
+            } catch (err) {
+                isCameraRunning = false;
+                btnStart.classList.remove('hidden');
+                btnStop.classList.add('hidden');
+                btnSwitch.classList.add('hidden');
+                const msg = String(err || '');
+                if (msg.toLowerCase().includes('permission') || msg.toLowerCase().includes('notallowed')) {
+                    errBox.textContent = 'Permiso de cámara denegado. Habilita el acceso a la cámara en la configuración de tu navegador (icono de candado junto a la URL) e intenta nuevamente.';
+                } else {
+                    errBox.textContent = 'No se encontró una cámara disponible o está siendo usada por otra aplicación. En celulares asegúrate de abrir la app bajo HTTPS.';
+                }
+                errBox.classList.remove('hidden');
+                playBeep('error');
+            }
+        }
+
+        async function stopCameraScanner() {
+            const container = document.getElementById('camera-container');
+            const btnStart = document.getElementById('btn-start-camera');
+            const btnStop = document.getElementById('btn-stop-camera');
+            const btnSwitch = document.getElementById('btn-switch-camera');
+
+            if (html5QrCode && isCameraRunning) {
+                try {
+                    await html5QrCode.stop();
+                } catch (e) {
+                    console.warn('Error deteniendo cámara:', e);
+                }
+            }
+            isCameraRunning = false;
+            isScanCooldown = false;
+            clearTimeout(cooldownTimer);
+            document.getElementById('camera-cooldown-badge').classList.add('hidden');
+            container.classList.add('hidden');
+            btnStart.classList.remove('hidden');
+            btnStop.classList.add('hidden');
+            btnSwitch.classList.add('hidden');
+            focusScannerInput();
+        }
+
+        async function switchCameraFacing() {
+            currentFacingMode = currentFacingMode === 'environment' ? 'user' : 'environment';
+            showToast(currentFacingMode === 'environment' ? 'Cambiando a cámara trasera' : 'Cambiando a cámara frontal', 'info');
+            await startCameraScanner();
+        }
+
+        function onCameraScanSuccess(decodedText) {
+            if (isScanCooldown) return;
+            const barcode = (decodedText || '').trim();
+            if (!barcode) return;
+
+            // Activar anti-rebote (1.8 segundos) para evitar escaneos duplicados accidentales
+            isScanCooldown = true;
+            const cooldownBadge = document.getElementById('camera-cooldown-badge');
+            cooldownBadge.classList.remove('hidden');
+
+            // Vibración táctil en celulares si está disponible
+            if (navigator.vibrate) {
+                try { navigator.vibrate(100); } catch (e) {}
+            }
+
+            const qty = Math.max(1, parseInt(document.getElementById('scan-multiplier').value, 10) || 1);
+            const resultOk = processBarcode(barcode, state.scanMode, qty);
+
+            // Destello visual en el marco de la cámara
+            const container = document.getElementById('camera-container');
+            const flashClass = resultOk ? 'camera-flash-success' : 'camera-flash-error';
+            container.classList.add(flashClass);
+            setTimeout(() => container.classList.remove(flashClass), 450);
+
+            clearTimeout(cooldownTimer);
+            cooldownTimer = setTimeout(() => {
+                isScanCooldown = false;
+                cooldownBadge.classList.add('hidden');
+            }, 1800);
+        }
+
+        function processBarcode(barcode, mode, qty) {
+            const user = getCurrentUser();
+            const product = state.products.find(p => p.barcode.toLowerCase() === barcode.toLowerCase());
+            const card = document.getElementById('scanner-card');
+            card.classList.remove('scan-pulse');
+            void card.offsetWidth;
+            card.classList.add('scan-pulse');
+
+            if (!product) {
+                if (mode === 'IN') {
+                    playBeep('error');
+                    updateScanFeedback(`Código nuevo detectado: ${barcode}. Completa los datos para registrarlo.`, 'warning');
+                    if (isCameraRunning) stopCameraScanner();
+                    openProductModal(null, barcode);
+                } else {
+                    playBeep('error');
+                    updateScanFeedback(`Producto no encontrado: ${barcode}. Cambia a modo INGRESO para registrarlo.`, 'error');
+                    showToast(`El código ${barcode} no existe en el inventario.`, 'error');
+                }
+                return false;
+            }
+
+            if (mode === 'OUT' && product.stock < qty) {
+                playBeep('error');
+                updateScanFeedback(`Stock insuficiente para "${product.name}". Disponible: ${product.stock}, solicitado: ${qty}.`, 'error');
+                showToast(`¡Alerta! Stock insuficiente (${product.stock} disp.)`, 'error');
+                return false;
+            }
+
+            // Actualizar stock
+            if (mode === 'IN') {
+                product.stock += qty;
+                playBeep('success-in');
+                updateScanFeedback(`INGRESO +${qty} → "${product.name}" (Stock actual: ${product.stock})`, 'success-in');
+            } else {
+                product.stock -= qty;
+                playBeep('success-out');
+                updateScanFeedback(`SALIDA -${qty} → "${product.name}" (Stock actual: ${product.stock})`, 'success-out');
+            }
+
+            // Registrar movimiento en auditoría
+            const movement = {
+                id: 'm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                timestamp: new Date().toISOString(),
+                type: mode,
+                barcode: product.barcode,
+                productName: product.name,
+                qty: qty,
+                resultingStock: product.stock,
+                userId: user.id,
+                userName: user.name
+            };
+            state.movements.unshift(movement);
+
+            saveState();
+            renderAll();
+            return true;
+        }
+
+        function simulateDemoScan() {
+            if (state.products.length === 0) return;
+            const randomProd = state.products[Math.floor(Math.random() * state.products.length)];
+            processBarcode(randomProd.barcode, state.scanMode, 1);
+            focusScannerInput();
+        }
+
+        function updateScanFeedback(message, status) {
+            const box = document.getElementById('scan-feedback');
+            const styles = {
+                'success-in': 'bg-emerald-50 border-emerald-200 text-emerald-900',
+                'success-out': 'bg-rose-50 border-rose-200 text-rose-900',
+                'warning': 'bg-amber-50 border-amber-200 text-amber-900',
+                'error': 'bg-rose-100 border-rose-300 text-rose-900'
+            };
+            const icon = status === 'success-in' ? 'check-circle-2' : status === 'success-out' ? 'arrow-up-right' : 'alert-triangle';
+            box.className = `mt-5 p-4 rounded-2xl border text-sm font-semibold flex items-center justify-between gap-4 ${styles[status] || 'bg-slate-50 border-slate-200 text-slate-700'}`;
+            box.innerHTML = `
+                <div class="flex items-center gap-3">
+                    <i data-lucide="${icon}" class="w-5 h-5 shrink-0"></i>
+                    <span>${escapeHtml(message)}</span>
+                </div>
+                <button onclick="simulateDemoScan()" class="text-xs underline opacity-80 hover:opacity-100 whitespace-nowrap">
+                    Probar otro
+                </button>
+            `;
+            lucide.createIcons();
+        }
+
+        // ---------- RENDERIZADO GENERAL ----------
+        function renderAll() {
+            renderScannerRecent();
+            renderDashboard();
+            renderCatalog();
+            renderHistory();
+            renderUsersConfig();
+            lucide.createIcons();
+        }
+
+        function renderScannerRecent() {
+            const tbody = document.getElementById('scanner-recent-tbody');
+            const items = state.movements.slice(0, 8);
+            if (items.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="7" class="px-6 py-8 text-center text-slate-400">Aún no hay movimientos registrados.</td></tr>`;
+                return;
+            }
+            tbody.innerHTML = items.map(m => `
+                <tr class="hover:bg-slate-50">
+                    <td class="px-6 py-3 text-slate-500 whitespace-nowrap">${formatTime(m.timestamp)}</td>
+                    <td class="px-6 py-3">
+                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold ${m.type === 'IN' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">
+                            ${m.type === 'IN' ? 'INGRESO' : 'SALIDA'}
+                        </span>
+                    </td>
+                    <td class="px-6 py-3 font-mono text-xs text-slate-600">${escapeHtml(m.barcode)}</td>
+                    <td class="px-6 py-3 font-medium text-slate-800">${escapeHtml(m.productName)}</td>
+                    <td class="px-6 py-3 text-right font-bold ${m.type === 'IN' ? 'text-emerald-700' : 'text-rose-700'}">${m.type === 'IN' ? '+' : '-'}${m.qty}</td>
+                    <td class="px-6 py-3 text-right font-semibold text-slate-700">${m.resultingStock}</td>
+                    <td class="px-6 py-3 text-xs text-slate-600">${escapeHtml(m.userName)}</td>
+                </tr>
+            `).join('');
+        }
+
+        function renderDashboard() {
+            const totalSkus = state.products.length;
+            const totalUnits = state.products.reduce((acc, p) => acc + (p.stock || 0), 0);
+            const todayStr = new Date().toISOString().slice(0, 10);
+            const todayMoves = state.movements.filter(m => m.timestamp.slice(0, 10) === todayStr).length;
+            const criticalProducts = state.products.filter(p => p.stock <= p.minStock);
+
+            document.getElementById('kpi-skus').textContent = totalSkus;
+            document.getElementById('kpi-units').textContent = totalUnits;
+            document.getElementById('kpi-today-moves').textContent = todayMoves;
+            document.getElementById('kpi-low-stock').textContent = criticalProducts.length;
+
+            const critList = document.getElementById('dashboard-critical-list');
+            if (criticalProducts.length === 0) {
+                critList.innerHTML = `<div class="p-6 text-center text-sm text-emerald-600 font-medium">¡Todo el inventario está en nivel óptimo!</div>`;
+            } else {
+                critList.innerHTML = criticalProducts.map(p => `
+                    <div class="px-6 py-3.5 flex items-center justify-between gap-4 hover:bg-slate-50">
+                        <div class="min-w-0">
+                            <div class="font-semibold text-sm text-slate-800 truncate">${escapeHtml(p.name)}</div>
+                            <div class="text-xs text-slate-400 font-mono">${escapeHtml(p.barcode)} • Mínimo: ${p.minStock}</div>
+                        </div>
+                        <span class="px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap ${p.stock === 0 ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'}">
+                            ${p.stock === 0 ? 'Agotado (0)' : `Stock: ${p.stock}`}
+                        </span>
+                    </div>
+                `).join('');
+            }
+
+            const recentList = document.getElementById('dashboard-recent-list');
+            const recent = state.movements.slice(0, 8);
+            if (recent.length === 0) {
+                recentList.innerHTML = `<div class="p-6 text-center text-sm text-slate-400">Sin movimientos recientes.</div>`;
+            } else {
+                recentList.innerHTML = recent.map(m => `
+                    <div class="px-6 py-3.5 flex items-center justify-between gap-4 hover:bg-slate-50">
+                        <div class="min-w-0">
+                            <div class="font-semibold text-sm text-slate-800 truncate">${escapeHtml(m.productName)}</div>
+                            <div class="text-xs text-slate-500">${escapeHtml(m.userName)} • ${formatDateTime(m.timestamp)}</div>
+                        </div>
+                        <span class="font-bold text-sm ${m.type === 'IN' ? 'text-emerald-600' : 'text-rose-600'}">
+                            ${m.type === 'IN' ? '+' : '-'}${m.qty}
+                        </span>
+                    </div>
+                `).join('');
+            }
+        }
+
+        function renderCatalog() {
+            const search = (document.getElementById('catalog-search').value || '').toLowerCase();
+            const catFilter = document.getElementById('catalog-category-filter').value;
+            const user = getCurrentUser();
+            const isAdmin = user && user.role === 'ADMIN';
+
+            // Llenar selector de categorías
+            const catSelect = document.getElementById('catalog-category-filter');
+            const categories = [...new Set(state.products.map(p => p.category || 'General'))].sort();
+            const currentVal = catSelect.value;
+            catSelect.innerHTML = `<option value="ALL">Todas las categorías</option>` +
+                categories.map(c => `<option value="${escapeHtml(c)}" ${c === currentVal ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('');
+
+            const filtered = state.products.filter(p => {
+                const matchesSearch = p.name.toLowerCase().includes(search) ||
+                    p.barcode.toLowerCase().includes(search) ||
+                    (p.category || '').toLowerCase().includes(search);
+                const matchesCat = catFilter === 'ALL' || (p.category || 'General') === catFilter;
+                return matchesSearch && matchesCat;
+            });
+
+            const tbody = document.getElementById('catalog-tbody');
+            if (filtered.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="7" class="px-6 py-8 text-center text-slate-400">No se encontraron productos.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(p => {
+                let badge = `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">Óptimo</span>`;
+                if (p.stock === 0) badge = `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800">Agotado</span>`;
+                else if (p.stock <= p.minStock) badge = `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800">Stock Bajo</span>`;
+
+                return `
+                    <tr class="hover:bg-slate-50">
+                        <td class="px-6 py-3.5 font-mono text-xs font-semibold text-slate-700">${escapeHtml(p.barcode)}</td>
+                        <td class="px-6 py-3.5 font-semibold text-slate-900">${escapeHtml(p.name)}</td>
+                        <td class="px-6 py-3.5 text-slate-500">${escapeHtml(p.category || 'General')}</td>
+                        <td class="px-6 py-3.5 text-right font-extrabold text-slate-900">${p.stock}</td>
+                        <td class="px-6 py-3.5 text-right text-slate-500">${p.minStock}</td>
+                        <td class="px-6 py-3.5 text-center">${badge}</td>
+                        <td class="px-6 py-3.5 text-right whitespace-nowrap">
+                            ${isAdmin ? `
+                                <button onclick="openProductModal('${p.id}')" class="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded-lg" title="Editar">
+                                    <i data-lucide="pencil" class="w-4 h-4"></i>
+                                </button>
+                                <button onclick="confirmDeleteProduct('${p.id}')" class="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg ml-1" title="Eliminar">
+                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                </button>
+                            ` : `<span class="text-xs text-slate-400">Solo lectura</span>`}
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+            lucide.createIcons();
+        }
+
+        function renderHistory() {
+            const search = (document.getElementById('history-search').value || '').toLowerCase();
+            const typeFilter = document.getElementById('history-type-filter').value;
+            const userFilter = document.getElementById('history-user-filter').value;
+
+            const userSelect = document.getElementById('history-user-filter');
+            const currentU = userSelect.value;
+            userSelect.innerHTML = `<option value="ALL">Todos los usuarios</option>` +
+                state.users.map(u => `<option value="${u.id}" ${u.id === currentU ? 'selected' : ''}>${escapeHtml(u.name)}</option>`).join('');
+
+            const filtered = state.movements.filter(m => {
+                const matchSearch = m.productName.toLowerCase().includes(search) || m.barcode.toLowerCase().includes(search);
+                const matchType = typeFilter === 'ALL' || m.type === typeFilter;
+                const matchUser = userFilter === 'ALL' || m.userId === userFilter;
+                return matchSearch && matchType && matchUser;
+            });
+
+            const tbody = document.getElementById('history-tbody');
+            if (filtered.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="7" class="px-6 py-8 text-center text-slate-400">No hay movimientos que coincidan con el filtro.</td></tr>`;
+                return;
+            }
+            tbody.innerHTML = filtered.map(m => `
+                <tr class="hover:bg-slate-50">
+                    <td class="px-6 py-3 text-xs text-slate-500 whitespace-nowrap">${formatDateTime(m.timestamp)}</td>
+                    <td class="px-6 py-3">
+                        <span class="px-2 py-0.5 rounded-full text-xs font-bold ${m.type === 'IN' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">
+                            ${m.type === 'IN' ? 'INGRESO' : 'SALIDA'}
+                        </span>
+                    </td>
+                    <td class="px-6 py-3 font-mono text-xs text-slate-600">${escapeHtml(m.barcode)}</td>
+                    <td class="px-6 py-3 font-medium text-slate-900">${escapeHtml(m.productName)}</td>
+                    <td class="px-6 py-3 text-right font-bold ${m.type === 'IN' ? 'text-emerald-700' : 'text-rose-700'}">${m.type === 'IN' ? '+' : '-'}${m.qty}</td>
+                    <td class="px-6 py-3 text-right font-semibold text-slate-700">${m.resultingStock}</td>
+                    <td class="px-6 py-3 text-xs font-semibold text-slate-700">${escapeHtml(m.userName)}</td>
+                </tr>
+            `).join('');
+        }
+
+        function renderUsersConfig() {
+            const grid = document.getElementById('users-config-grid');
+            grid.innerHTML = state.users.map(u => `
+                <div class="p-5 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-4">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl text-white font-bold flex items-center justify-center ${
+                            u.color === 'indigo' ? 'bg-indigo-600' : u.color === 'emerald' ? 'bg-emerald-600' : 'bg-rose-600'
+                        }">${u.name.slice(0, 1).toUpperCase()}</div>
+                        <div>
+                            <div class="text-xs font-bold uppercase text-slate-400">${escapeHtml(u.roleLabel)}</div>
+                            <div class="text-sm font-bold text-slate-900">${escapeHtml(u.name)}</div>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Nombre Visible</label>
+                        <input type="text" id="cfg-name-${u.id}" value="${escapeHtml(u.name)}"
+                            class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm outline-none focus:ring-2 focus:ring-indigo-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">PIN de Seguridad (Opcional)</label>
+                        <input type="text" id="cfg-pin-${u.id}" maxlength="6" value="${escapeHtml(u.pin || '')}" placeholder="Vacío = sin PIN"
+                            class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-mono outline-none focus:ring-2 focus:ring-indigo-500">
+                    </div>
+                    <button onclick="saveUserConfig('${u.id}')"
+                        class="w-full py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition">
+                        Guardar Cambios
+                    </button>
+                </div>
+            `).join('');
+        }
+
+        function saveUserConfig(userId) {
+            const user = state.users.find(u => u.id === userId);
+            if (!user) return;
+            const newName = document.getElementById(`cfg-name-${userId}`).value.trim();
+            const newPin = document.getElementById(`cfg-pin-${userId}`).value.trim();
+            if (newName) user.name = newName;
+            user.pin = newPin;
+            saveState();
+            if (state.currentUserId === userId) {
+                document.getElementById('header-user-name').textContent = user.name;
+            }
+            showToast(`Configuración de ${user.name} guardada`, 'success');
+        }
+
+        // ---------- CRUD PRODUCTOS ----------
+        function openProductModal(productId = null, prefillBarcode = '') {
+            const modal = document.getElementById('product-modal');
+            const title = document.getElementById('product-modal-title');
+            if (productId) {
+                const p = state.products.find(x => x.id === productId);
+                if (!p) return;
+                title.textContent = 'Editar Producto';
+                document.getElementById('prod-edit-id').value = p.id;
+                document.getElementById('prod-barcode').value = p.barcode;
+                document.getElementById('prod-name').value = p.name;
+                document.getElementById('prod-category').value = p.category || '';
+                document.getElementById('prod-price').value = p.price || 0;
+                document.getElementById('prod-stock').value = p.stock;
+                document.getElementById('prod-min-stock').value = p.minStock;
+            } else {
+                title.textContent = prefillBarcode ? 'Registrar Código Nuevo' : 'Nuevo Producto';
+                document.getElementById('prod-edit-id').value = '';
+                document.getElementById('prod-barcode').value = prefillBarcode;
+                document.getElementById('prod-name').value = '';
+                document.getElementById('prod-category').value = 'General';
+                document.getElementById('prod-price').value = 0;
+                document.getElementById('prod-stock').value = 1;
+                document.getElementById('prod-min-stock').value = 5;
+            }
+            modal.classList.remove('hidden');
+            setTimeout(() => {
+                if (prefillBarcode) document.getElementById('prod-name').focus();
+                else document.getElementById('prod-barcode').focus();
+            }, 60);
+        }
+
+        function closeProductModal() {
+            document.getElementById('product-modal').classList.add('hidden');
+            focusScannerInput();
+        }
+
+        function saveProductForm(event) {
+            event.preventDefault();
+            const editId = document.getElementById('prod-edit-id').value;
+            const barcode = document.getElementById('prod-barcode').value.trim();
+            const name = document.getElementById('prod-name').value.trim();
+            const category = document.getElementById('prod-category').value.trim() || 'General';
+            const price = parseFloat(document.getElementById('prod-price').value) || 0;
+            const stock = parseInt(document.getElementById('prod-stock').value, 10) || 0;
+            const minStock = parseInt(document.getElementById('prod-min-stock').value, 10) || 0;
+
+            if (editId) {
+                const p = state.products.find(x => x.id === editId);
+                if (p) {
+                    p.barcode = barcode;
+                    p.name = name;
+                    p.category = category;
+                    p.price = price;
+                    p.stock = stock;
+                    p.minStock = minStock;
+                }
+                showToast('Producto actualizado correctamente', 'success');
+            } else {
+                const newProd = {
+                    id: 'p_' + Date.now(),
+                    barcode, name, category, price, stock, minStock
+                };
+                state.products.unshift(newProd);
+                const user = getCurrentUser();
+                state.movements.unshift({
+                    id: 'm_' + Date.now(),
+                    timestamp: new Date().toISOString(),
+                    type: 'IN',
+                    barcode,
+                    productName: name,
+                    qty: stock,
+                    resultingStock: stock,
+                    userId: user.id,
+                    userName: user.name
+                });
+                playBeep('success-in');
+                showToast(`Producto "${name}" registrado en inventario`, 'success');
+            }
+
+            saveState();
+            closeProductModal();
+            renderAll();
+        }
+
+        function confirmDeleteProduct(productId) {
+            const p = state.products.find(x => x.id === productId);
+            if (!p) return;
+            document.getElementById('confirm-modal-title').textContent = 'Eliminar Producto';
+            document.getElementById('confirm-modal-desc').textContent = `¿Deseas eliminar "${p.name}" (${p.barcode}) del catálogo?`;
+            confirmCallback = () => {
+                state.products = state.products.filter(x => x.id !== productId);
+                saveState();
+                renderAll();
+                showToast('Producto eliminado', 'info');
+            };
+            document.getElementById('confirm-modal').classList.remove('hidden');
+            document.getElementById('confirm-modal-ok-btn').onclick = () => {
+                if (confirmCallback) confirmCallback();
+                closeConfirmModal();
+            };
+        }
+
+        function closeConfirmModal() {
+            document.getElementById('confirm-modal').classList.add('hidden');
+            confirmCallback = null;
+            focusScannerInput();
+        }
+
+        // ---------- EXPORTACIÓN CSV (EXCEL) ----------
+        function exportCatalogCSV() {
+            const headers = ['Codigo_Barras', 'Producto', 'Categoria', 'Stock_Actual', 'Stock_Minimo', 'Precio'];
+            const rows = state.products.map(p => [
+                p.barcode, `"${(p.name || '').replace(/"/g, '""')}"`, `"${(p.category || '').replace(/"/g, '""')}"`, p.stock, p.minStock, p.price || 0
+            ]);
+            downloadCSV([headers.join(','), ...rows.map(r => r.join(','))].join('\n'), 'inventario_stockpulse.csv');
+        }
+
+        function exportHistoryCSV() {
+            const headers = ['Fecha_Hora', 'Tipo', 'Codigo_Barras', 'Producto', 'Cantidad', 'Stock_Resultante', 'Usuario'];
+            const rows = state.movements.map(m => [
+                `"${formatDateTime(m.timestamp)}"`, m.type === 'IN' ? 'INGRESO' : 'SALIDA', m.barcode,
+                `"${(m.productName || '').replace(/"/g, '""')}"`, m.qty, m.resultingStock, `"${(m.userName || '').replace(/"/g, '""')}"`
+            ]);
+            downloadCSV([headers.join(','), ...rows.map(r => r.join(','))].join('\n'), 'historial_movimientos.csv');
+        }
+
+        function downloadCSV(content, filename) {
+            const blob = new Blob(['\uFEFF' + content], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showToast(`Archivo ${filename} descargado`, 'success');
+        }
+
+        // ---------- UTILIDADES ----------
+        function showToast(msg, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const el = document.createElement('div');
+            const colors = {
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-rose-600 text-white',
+                info: 'bg-slate-800 text-white'
+            };
+            el.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg text-sm font-medium fade-in ${colors[type] || colors.info}`;
+            el.textContent = msg;
+            container.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                el.style.transition = 'opacity 0.3s';
+                setTimeout(() => el.remove(), 300);
+            }, 3000);
+        }
+
+        function formatTime(iso) {
+            return new Date(iso).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        }
+
+        function formatDateTime(iso) {
+            return new Date(iso).toLocaleString('es-CL', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+        }
+
+        function escapeHtml(str) {
+            return String(str || '').replace(/[&<>"']/g, m => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[m]));
+        }
+    </script>
+</body>
+</html>
